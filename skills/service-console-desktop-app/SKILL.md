@@ -208,8 +208,11 @@ Verification-first (no stubs, working artifacts, zero tolerance)
   the readers deliberately malformed input, uncheck every filter, empty every
   table, point the app at a missing install, and reopen it to check what persisted.
   Report what you measured, not that it "seems solid".
-- **Desktop GUI = scaffold pywebview/Tauri, NEVER a browser dashboard.** The agent's UI
-  is a first-class architectural feature — "UI as data, not static HTML."
+- **Desktop GUI = fully native widgets (Rust egui/iced/Slint or Qt), NEVER a browser dashboard
+  and never a webview shell (Tauri/pywebview/HTML) unless the user explicitly asks for one.**
+  A webview shell around HTML reads as a demo, not a console, and synthetic input often never
+  lands in it; native windows respond to real clicks/keys, which also makes screenshot
+  verification of the live window possible.
 - **Generative UI = agents create, modify, and optimize components in real time**
   (add buttons, change layouts, generate themes). When in doubt, ask: is the UI
   reducible to data the agent can rewrite?
@@ -303,3 +306,4 @@ how far the run got.
 - [references/isolation-pattern.md](references/isolation-pattern.md) — stripping Hermes PYTHONPATH and live `sys.path` from project entry points; preventing silent import contamination.
 - [references/exit-diag-parsing.md](references/exit-diag-parsing.md) — `gateway.previous_unclean_exit` attribution (index by `prior_pid`, let a process's own exit record outrank an observer), verdict mapping for the exit-diag log.
 - Module: `hermes_manager/watchdog.py` — background gateway watchdog (`Watchdog.start()` / `.stop()`), 60-second tick, respects `watchdog.pause`, logs to `watchdog.log`.
+- [references/native-egui-console.md](references/native-egui-console.md) — native Rust egui console pattern: worker-thread fetches over the daemon's client library, persisted settings, confirm-gated destructive ops, toasts, and egui 0.38 API gotchas.

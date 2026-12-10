@@ -93,6 +93,8 @@ remember. When a claim of "green" turns out to be stale, correct the record
 explicitly and name what was actually checked - an unverified claim reported as
 verified is the failure, not the underlying CI break.
 
+The same divergence applies outside CI: after a deploy, mode flip, or restart, a local service's own status can report the target state (new mode, new identifiers) while the external system of record still shows the old one. Verify in the external system via its LIST endpoint (identifiers rotate on re-registration, so get-by-id 404s are expected churn), poll until both sides agree, and report the lag instead of declaring success from local status alone. A zero-valued counter right after a transition is likewise not proof of breakage — check whether what just ran actually exercised the instrumented path first.
+
 ### Watch the run that matches your commit, not the first one listed
 
 `gh run list --limit 1` returns the newest run of *any* workflow, and a repo
@@ -109,9 +111,15 @@ gh run list --limit 5 --json databaseId,name,status,conclusion,headSha \
   -q '.[] | select(.name=="CI" and (.headSha|startswith("<short-sha>")))'
 ```
 
-A poller that only prints job names for two jobs when the workflow has nine is
-the tell: its output is from the wrong workflow. When a background watcher
-reports completion, verify against `gh run view` directly before believing it.
+Prefer the dedicated filter when available — `gh run list --commit <full-sha>` lists exactly the runs for one commit (some gh builds reject `--jq --arg` with a usage error):
+
+```bash
+gh run list --commit "$(git rev-parse HEAD)" --json databaseId,name,status,conclusion
+```
+
+During GitHub-side degradation (check `githubstatus.com` via its API), run *creation* itself can lag many minutes after a push: poll `gh run list --commit <sha>` with retries before concluding the event was lost, and never call `gh run watch` with an empty RID (it fails with a confusing 404 on the runs list endpoint) — only watch once the ID is non-empty. Report the delay as infrastructure lag, not a repo or workflow defect.
+
+A poller that only prints job names for two jobs when the workflow has nine is the tell: its output is from the wrong workflow. When a background watcher reports completion, verify against `gh run view` directly before believing it.
 
 ### A validation action that needs the network is a single point of failure
 
@@ -169,6 +177,10 @@ releases, they happen), the fastlane `default.txt` changelog (it goes stale
 *silently* — nothing reminds you to refresh it, and users on F-Droid read it),
 and one fastlane changelog file per `versionCode` (`changelogs/<code>.txt`).
 
+### Found flawed before tagging? Bump again, don't ship it
+
+If verification finds the to-be-tagged build flawed (a heal that doesn't heal, a payload that diverged), bump the version and tag only the fixed build — never tag or release a version you already know is broken just to keep the sequence tidy. An intermediate version that was never tagged or released needs no release and no notes; say in the fixed release's notes that it supersedes it.
+
 ### If CI fails after you have already tagged
 
 Do not silently move the tag. Fix forward on `main`, then either move the tag
@@ -194,6 +206,17 @@ verified or only attempted. Both Android runs here failed on a network timeout i
 a third-party validation action while every local test passed; reporting that as
 "all green" would have been false in the way that matters.
 
+### Desktop installer lifecycle (Windows NSIS/MSI)
+
+Build success is not install success. For each bundle: record size + sha256, silent-install (`setup.exe /S`, check exit code), launch the installed exe and confirm window title/responding, then uninstall silently (`/S`) and confirm removal. Before an uninstall test, back up any credential/token files that share the install directory (per-user NSIS installs to `%LOCALAPPDATA%\<productName>`, which can collide with an app data dir of the same name) and verify after uninstall that they still exist and any local service still answers. State plainly which bundles were actually installed/tested vs only built+hashed.
+
+- **Verify where the build actually put the artifact.** An inherited `CARGO_TARGET_DIR` (common in a developer's user environment) silently redirects every build away from the repo's `target\release\`, so deploy scripts and asset staging that copy from the repo target find stale or missing binaries while `cargo` reports success. list the expected paths with read_file/search_files after building, set `CARGO_TARGET_DIR` explicitly for bundle builds, and make deploy scripts search candidates (repo target, app-local target, `$CARGO_TARGET_DIR\release`) instead of assuming one.
+- **Find the real install dir from the uninstall registry**, don't guess it: read `InstallLocation`/`UninstallString` under `HKCU|HKLM\...\Uninstall\*` for the DisplayName — the guessed identifier path is often wrong, and the true path is also what tells you whether it collides with a data directory.
+- **MSI from a non-elevated shell:** a silent registered install needs elevation; when you don't have it, verify the package by administrative extraction instead — `msiexec /a <msi> /qn TARGETDIR=<scratch>` (exit 0), then launch the extracted exe. Report that as payload-verified, never as a full install/uninstall test. Note a non-elevated shell also cannot register a highest-privilege scheduled task, so don't route around the missing elevation that way.
+- **When the user is present to approve UAC, run the full cycle from script files:** write the elevated test as a `.ps1` file (install with `msiexec /i`, read `InstallLocation` from the HKLM Uninstall entry matched by DisplayName and launch `Join-Path <InstallLocation> <exe>` — never guess `Program Files`, Tauri's MSI/NSIS both default to a per-user `%LOCALAPPDATA%\<ProductName>` dir — then uninstall with `msiexec /x <PSChildName product code>`, and write results to a file), launched by a second small script via `Start-Process pwsh -Verb RunAs -Wait`. Never inline that test as `powershell -Command` with `$env:`/`$_` through an MSYS/bash shell — the shell expands or mangles the variables before PowerShell sees them; file-based scripts avoid the whole failure class. Check `IsInRole(Administrator)` first: a non-admin account cannot register a RunLevel Highest task either, so there is no non-interactive route around UAC.
+- **Bundle last.** Run the bundler (e.g. `cargo tauri build`) only after the final workspace release build: bundling patches the GUI exe in place, and a later plain `cargo build --release` relinks it, so the standalone exe and the payload inside the bundles silently diverge in size/hash despite identical source. If you must rebuild after bundling, re-bundle and re-hash.
+- **Confirm the same payload is inside every bundle.** When a release ships more than one installer for the same app (per-user NSIS + per-machine MSI, plus a portable zip), install or extract each and compare the payload binary's size and hash. A mismatch means the bundles were packaged from different source states, so the user gets two different GUIs depending on which they chose — catch it while testing, before the release goes out.
+
 ## Gate the project the way CI does
 
 Run the exact commands the CI workflow runs, at the same strictness. Locally
@@ -213,6 +236,8 @@ lands unformatted, and `cargo fmt --all -- --check` is red on the next push. Run
 every time. A batch of pre-existing files may also have drifted from rustfmt
 over time; formatting the whole workspace touches them too, so re-run the build
 and tests afterward to confirm the reformat changed nothing but whitespace.
+
+**Clippy stops at the first failing crate.** With `-D warnings`, `cargo clippy --workspace` reports only the first failing crate's lints and leaves the rest uncompiled — fixing those and re-running surfaces the next crate's lints in waves. Iterate fix → re-run until clippy exits 0, and never report the gate green from a partial (failed) log. When adding a `fmt --check` gate via CI to a repo that predates formatting enforcement, run `cargo fmt --all` first in its own commit (the diff is whitespace-only across existing files — then prove it by re-running tests and clippy), so the CI commit itself stays reviewable.
 
 When you fix lint warnings, prefer real fixes over blanket suppression. For
 code that is genuinely reserved-but-unwired, mark it with an explicit reason
@@ -394,6 +419,8 @@ curl -sL -o verify.apk "https://github.com/O/R/releases/download/v1.0.0/app.apk"
 sha256sum verify.apk ./dist/app.apk     # must match
 ```
 
+Asset rows in `gh release view --json assets` carry expected `sha256:` digests — compare local `sha256sum` output against them first, but still download the assets back: the digest proves what GitHub stored, the download proves it is retrievable intact.
+
 Then check the artifact's specific claims — see
 `references/android-apk-release.md` for APK signature/version verification, and
 run downloaded binaries rather than trusting `file` alone.
@@ -556,3 +583,4 @@ See `references/declared-vs-consumed.md`.
   real device, reading crash logs, and which test tier catches which bug class.
 - `references/declared-vs-consumed.md` — auditing a settings or control surface
   for values nothing reads, proving it on the wire, and gating it in CI.
+- `references/hand-authored-installers.md` — hand-authored NSIS/WiX installers when no bundler is available: makensis/WiX tool locations, WiX v3 schema gotchas (Cabinet attribute, legal File Ids, ICE38/ICE64 per-user cleanup), and silent-install scratch testing.
