@@ -244,6 +244,26 @@ code that is genuinely reserved-but-unwired, mark it with an explicit reason
 (`#[allow(dead_code)] // Win32 hwnd handle; wired up when the window is shown`)
 rather than deleting API surface or leaving the gate red.
 
+### CI error reporting and change scope
+
+- **Report the real error by parsing markers, not the log tail.** When a CI/build
+  step fails, `tail(output)` usually catches the wrong thing — version strings,
+  JVM/toolchain warnings, progress bars — and reports a number or a warning where
+  the actual failure is. Parse the structured failure markers
+  (`FAILURE:`, `What went wrong:`, `error:`, `Error:`, `FAILED`) and surface
+  those blocks. A diagnosis that quotes a version number instead of the error is
+  a false signal; re-run the failing command with `--stacktrace`/`--verbose` and
+  extract the marker block.
+- **Scope change/artifact checks to the working tree vs HEAD, not a historical
+  diff range.** A check over `<old-sha>..HEAD` spans every commit since the
+  fork, including ones that once tracked build artifacts or large binaries since
+  removed — so a clean tree still "changes" a 14 MB `.rlib` and the gate fails
+  with a file you did not touch. For "is the current tree clean of problems,"
+  diff against `HEAD` (staged + unstaged + untracked, excluding ignored) instead.
+  Reserve full-history scans (`git rev-list --objects --all`) for the separate
+  question "is anything oversized or secret anywhere in the repo," which is a
+  different audit with a different answer.
+
 ---
 ## Rust multi-crate workspaces (extended reference)
 

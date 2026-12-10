@@ -169,6 +169,29 @@ Do not fix this by editing more build files; the stale cache, not the source, is
    - Also set `GRADLE_OPTS="-Xmx4096m -XX:MaxMetaspaceSize=512m"` in `ci/config.sh`
    - Pattern: `Insufficient memory for the Java Runtime Environment to continue`
 
+### Build and CI-log pitfalls
+
+15. **Android file-based resource names are restricted to `[a-z0-9_]`**
+   - Any space, parenthesis, or other punctuation in an image/file name under
+     `res/` makes `mergeDebugResources` fail with `' ' is not a valid file-based
+     resource name character`
+   - Classic trigger: an OS-level copy or duplicate export leaves a sibling named
+     `ic_launcher (2).png` next to `ic_launcher.png`. The `(2)` is an OS artifact,
+     not a distinct asset — delete those duplicates; they are unreferenced and will
+     never be used
+   - Detection: `./gradlew assembleDebug` fails in `mergeDebugResources` listing
+     every offending filename; `find . -name "* (2).*"` surfaces them
+   - Fix: remove the suffixed duplicates (keep the canonical name), then rebuild
+
+16. **A failing stage can report the wrong part of the log**
+   - When a build/CI step dies with a bare number or a lone warning instead of a
+     real error, the failure is usually elsewhere in the output
+   - Fix: parse the structured failure markers (`FAILURE:` / `What went wrong:`
+     / `error:` / `Error:`) and report those, not `tail(output)`, which catches
+     version strings, JVM warnings, and progress noise
+   - Detection: the reported line is not a known error shape while real
+     `FAILURE:`/`What went wrong:` blocks exist above it
+
 ### New learnings (2026-11-16 through 2026-11-19) — SpendingSaver session
 
 - **Clean build verification**: After any source change, run `./gradlew clean assembleDebug --console=plain --no-daemon` to catch incremental-build KSP cache staleness
