@@ -93,6 +93,10 @@ can look identical in a screenshot.
   frozen guest is static AND ignores input AND spins CPU AND may not recover
   from reset. Only the combination distinguishes them.
 
+## Credential harness, autostart, and guest SSH recovery
+
+A harness that must own the VM lifecycle and credentials keeps every secret in its encrypted store and reads it at runtime — never a static hash as the source of truth, never a plaintext credential in the repo or a launcher. The reinstall/seed build is **store-driven**: read root + user from the store, hash them, build, and verify the seed (see [references/store-driven-seed-build.md](references/store-driven-seed-build.md)). The autostart launcher must exit 0 only when the runtime actually passes — poll with a verify-retry loop, because a single post-boot verify can hit a boot-timing false-negative and exit 1 on a healthy VM — and resolve the repo path from the script, not a hardcoded drive. For no-elevated logon autostart use a Startup-folder shortcut; `schtasks /create` needs elevation and is denied otherwise. When SSH to the guest gives no banner after a clean boot, that is the guest's sshd/firewall (or a stale hostfwd on the running instance), not the streaming bridge — recover it via an interactive TCP serial console (see [references/guest-console-automation.md](references/guest-console-automation.md)).
+
 ## Pitfalls
 
 - **Do not `json.loads` a WebSocket frame that may be binary.** A binary frame
