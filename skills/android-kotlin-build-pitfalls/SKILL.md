@@ -293,6 +293,29 @@ Then verify with `bash -n` for shell scripts or a build command.
 
 9. **`TaxRepository` constructor**: `@Inject constructor(private val context: Context, private val taxDao: TaxDao)` — a field `private val taxDatabase = TaxDatabase.getInstance(context)` in the constructor is NOT used by repository methods (all methods use `taxDao`). For unit tests, intercept `TaxDatabase.getInstance(any())` with `coEvery { TaxDatabase.getInstance(any()) } returns mockk<TaxDatabase>()` so the constructor does not create a real database.
 
+## Compose/Kotlin compile pitfalls (general)
+
+These recur on any Compose/Kotlin app and each costs a build cycle:
+
+1. **Stale source set duplicates the entry point.** A leftover scaffold under src/main/kotlin (or any second source set) beside the real src/main/java yields Redeclaration of the Activity plus unresolved references to classes that only existed in the scaffold. Fix: delete the stale source set; do not patch around the duplicate. Detection: the same class reported as both Redeclaration and with Unresolved reference to its old dependencies.
+
+2. **dp is not in the layout imports.** Modifier.padding(8.dp) fails with Unresolved reference: dp unless you import androidx.compose.ui.unit.dp; androidx.compose.foundation.layout.* does not export dp.
+
+3. **A Material3 component can be absent from the resolved BOM.** If a component (HorizontalDivider, etc.) is Unresolved reference with a correct wildcard import, the Compose BOM pins an older Material3 than assumed. Check the resolved Material3 version before using a component added in a newer minor; bump the BOM (re-checking the Kotlin/compose-compiler pairing) or use the existing equivalent (Spacer + background) instead of fighting the version.
+
+4. **Lambda parameter name collision in copy chains.** In onCheckedChange = { vm.update { it.copy(general = it.general.copy(autoStart = it)) } } the inner it (for autoStart) binds to the OUTER data class, not the Boolean from onCheckedChange, so a non-Boolean is passed. Fix: name the callback and copy lambda distinctly ({ v -> vm.update { s -> s.copy(general = s.general.copy(autoStart = v)) } }).
+
+5. **Generic Success(data: T) must match the declared type.** A UiState.Success<T>(data: T) assigned into a UiState<Unit> field needs Success(Unit), not Success(someString) (the compiler reports inferred type String but Unit was expected). Match the generic to the state's type or carry the value in a separate field.
+
+6. **Passing a key size to the Ed25519 key-pair generator is invalid.** Ed25519 has a fixed key size; calling initialize(256) throws InvalidParameterException: Unsupported size. Use generateKeyPair() with no initialize — do not pass algorithm-specific key sizes to fixed-size curve generators.
+
+## Tooling note: authoring files (execute_code vs terminal)
+
+On this host the two execution tools run different runtimes and path styles:
+- execute_code runs Windows Python (cwd like F:/Projects/...). Use forward-slash Windows paths and never a backslash inside a path — a backslash before a letter can be read as an escape character and corrupt the filename. Prefer the write_file tool for file writes (absolute paths, no escape traps).
+- terminal runs bash/MSYS where /f/... = F:/... and /c/... = C:/.... Pass native Windows tools (gradlew, apksigner, keytool) a Windows-style path (C:/...), not an MSYS /c/... path.
+When a write lands somewhere unexpected, check the executing runtime's cwd and path style before editing again.
+
 ## References
 
 - `ci/README.md` — local on-device CI/CD pipeline documentation

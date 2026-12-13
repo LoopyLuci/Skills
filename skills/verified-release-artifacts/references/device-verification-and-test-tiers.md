@@ -192,3 +192,12 @@ re-reads - not in the command.
 Verify the rendered result explicitly - screenshot the screen and read back what
 it says. A green backend test and a passing IPC probe both miss this entirely;
 it needs the render tier.
+
+## Installing over a different signature
+
+Android refuses an in-place update from a differently-signed build: INSTALL_FAILED_UPDATE_INCOMPATIBLE with a signatures-do-not-match message. This bites when swapping a debug-signed build for a release-signed one (or rebuilding with a changed keystore). Uninstall the prior package first, then install:
+
+    adb -s <serial> uninstall <pkg>
+    adb -s <serial> install app-release.apk
+
+After installing, confirm the installed build is the new one (dumpsys package <pkg> versionName/versionCode, or the app's own version string) before diagnosing — a stale install reports the old behaviour and sends you chasing a defect that is not in the binary.

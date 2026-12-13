@@ -308,5 +308,10 @@ value being read — the cache is then permanent. Read the source during composi
 and key the `remember` on the monotonic counter.
 
 This class passes every backend test and every IPC probe, because the defect is
-purely in the render tier. Confirm it by reading back a screenshot after a
-command, not by trusting the reply.
+purely in the render tier. Confirm it by reading back a screenshot after a command, not by trusting the reply.
+
+## Signing scheme vs install (API 30+)
+
+A jarsigner-signed (v1-only) APK can build and pass jarsigner -verify yet fail to install on API 30+ with INSTALL_FAILED_INVALID_APK and a message about resources.arsc needing to be stored uncompressed and aligned on a 4-byte boundary. v1 signing does not produce the v2/v3 signature and alignment modern platforms require. Sign with apksigner (or let AGP do it via a release signingConfig, which invokes apksigner); never ship a jarsigner-signed release to API 30+.
+
+If apksigner is not present in a build-tools/ version (some ship only zipalign), add a release signingConfig so AGP runs its own apksigner instead of invoking the missing binary by hand. Verify with apksigner verify --verbose (reports v1/v2/v3/v4), not jarsigner -verify (which only checks v1 and reports a correctly-v2-signed APK as unsigned).

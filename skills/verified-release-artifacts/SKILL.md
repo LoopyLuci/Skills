@@ -587,6 +587,14 @@ discover. Before shipping any settings, agent-profile or control surface, audit
 declared-versus-consumed, and prove the value on the wire rather than in the UI.
 See `references/declared-vs-consumed.md`.
 
+## Scope the release commit; don't stash the whole tree
+
+When cutting a release from a dirty working tree:
+
+- Never git stash -a to clean up for a merge or push: -a includes every untracked file, and a repo with build output (target/, build/, debug/) makes it hang or stage hundreds of megabytes. Use a targeted git stash push (no -a) that sets aside only the modified tracked files you need; untracked build junk stays put and does not block a merge unless upstream tracks those exact paths.
+- Commit only the release-relevant paths. Stage the specific files the release touches (the app module, release metadata, changelog) rather than git add -A, which pulls in unrelated in-progress edits. A release commit should contain what the release is, not a snapshot of everything else on the branch.
+- Ensure the commit the release points at is on the default branch. If the tree is dirty and blocks the merge, isolate the release (clean worktree, or a targeted stash of only the release-relevant changes) rather than stashing everything or sweeping unrelated work into the release commit. The pushed tag plus release asset is the verifiable deliverable; state plainly whether the commit is on the default branch.
+
 ## References
 
 - `references/android-apk-release.md` — APK signing, JDK/AGP version matrix,
