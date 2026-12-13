@@ -69,6 +69,16 @@ verified against the real engines, not mocks.
    correct "not running" error), and run the full suite green with no stubs. Report
    measured values, not "seems solid."
 
+7. **Add depth, reinstall, and guest operations — only what the backends implement.**
+   Grep each backend for the method before wiring an op; an op for a method the
+   backend does not implement is fabrication. Depth ops (snapshots/export/import/
+   shutdown) dispatch to the backend and raise a named `not_supported` when it lacks
+   the method; guest depth (exec/info/file-read/file-write via QMP) is qemu-specific.
+   A reinstall chains: build the cloud-init seed from the encrypted store (no
+   password argument) → attach it as a CD-ROM → boot the VM → verify via a polling
+   `guest_exec` (until exit 0). It needs `insert_cdrom`/`start_vm`/`guest_exec` and
+   is destructive — say so in the op and the docs.
+
 ## Always-on rules (this user)
 - Working, verified artifacts — never stubs, never analysis in place of evidence.
   Run the full suite green and live-verify the real path before claiming done.
@@ -101,8 +111,20 @@ verified against the real engines, not mocks.
   unreachable cluster) from blanketing the fleet. If the snapshot can raise, it is wrong.
 - **Never fabricate an unsupported capability.** A transport/engine that cannot do
   something fails with a named unsupported/unreachable error carrying the underlying
-  reason — not an empty success or a synthesized result.
+  reason — not an empty success or a synthesized result. Grep the backend for the
+  method BEFORE wiring an op: expose only methods the backend actually implements,
+  or the op itself is a lie.
+- **An op and a helper can share a name, and the op shadows the helper.** If an op
+  is named `guest_exec` and the depth helper is also `guest_exec`, calling
+  `guest_exec(...)` inside the op recurses into itself. Qualify helper calls via the
+  module (`depth.guest_exec(...)`) or rename one — never rely on the bare name.
+- **Bulk/regex edits can swallow a decorator or a `def`.** A regex that replaces up
+  to a lookahead boundary can delete a `@cat.op(...)` line or mis-indent a `def`,
+  leaving an `IndentationError` that looks like a logic bug. After any bulk/regex
+  edit, import/compile the file (`python -c "import mod"`); prefer precise string
+  anchors over a greedy boundary, and re-read the region before re-patching.
 
 ## References
 
 - [references/backends-and-enumeration.md](references/backends-and-enumeration.md) — per-backend enumeration and stable-id scheme, the unified schema, the tool×backend capability matrix, and the unreachable-vs-empty / isolation rules.
+- [references/provisioning-from-encrypted-store.md](references/provisioning-from-encrypted-store.md) — provisioning/reinstall from an encrypted credential store: source creds from the store (no password argument), hash with the target scheme, JSON-shaped creds, raise-not-fabricate, delegate to a proven builder.
