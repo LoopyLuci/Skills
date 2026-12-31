@@ -116,6 +116,19 @@ Use when a shared provider/profile registry, mapping, schema, or examples are st
 5. Version and commit: if the shared repo is not a VCS, initialize it, add caches/build ignores, set a local commit identity if needed, and commit source/tests/docs locally with a descriptive message. If the repo/handover says pushes/merges need the owner's go or there is a current hold, do not push/merge; report the local commit and the remaining decision. Record HEAD/status and the harness results.
 6. Update the docs/README/mapping/action items/results with the harness output and a scope note: assets/format/mapping verified vs live app↔hub/app↔app wiring still open. Do not claim live integration from the harness alone.
 
+## Scratch instance discipline (never the owner's live service)
+
+When validating a hub/app/backend that is already running for the user:
+1. Stand up a scratch instance with its own `--home`/data dir and a free port; copy a real
+   model/input into it rather than relying on the owner's data.
+2. Read the real URL/port/token from the instance's control/config file or a fresh start;
+   do not assume a `--port` flag exists or that the old port still owns it.
+3. Run the smoke/integration probes against the scratch instance (negative auth, streaming,
+   non-destructive ops, a real text model). Never restart, rebuild over, or write to the
+   owner's live service unless the user asks.
+4. Clean up the scratch process/home/build outputs when verification is done; keep the
+   working source commits. A scratch instance is not a release artifact.
+
 ## Always-on rules (this user)
 
 - Exhaustive depth, never a summary: exact line numbers, function signatures, request/response JSON shapes.
