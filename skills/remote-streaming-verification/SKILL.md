@@ -80,6 +80,34 @@ Read the SERVER log — it names the exact failure. Decision table:
 Do not assume a client bug when the server log names a config mismatch — check
 both sides before changing code.
 
+### Reconnect-loop triage — check the handshake before the media loop
+
+A tight reconnect loop ("Connected" then "Reconnecting" every ~0.5s, dozens of
+attempts per minute) is not automatically a media/frame bug. Triage in this order
+and stop as soon as one answers it:
+
+1. Did the frame counter ever climb? If it stayed flat from the very first
+   connection onward, the stream never started — suspect the handshake, not the
+   media path.
+2. Read the server log per connection alongside the frame counter: if the counter
+   never moved and every connection shows `New connection` → `PAKE pairing failed`
+   → `Connection closed` within milliseconds, repeated each attempt, the handshake
+   is rejecting every client — the loop is pairing, not media (see the table
+   above for what each line means). Zero frames ever in a loop of dead handshakes
+   is pairing, full stop; do not instrument the media loop.
+3. Compare the two ACTUAL pairing codes: the server's real `--pairing-code` from
+   its startup log (the running config, not what you intended to launch) against
+   the client's ACTUAL code from its launch args/config (not its default). A
+   server rebuilt or restarted with a different `--pairing-code` than the running
+   client was launched with produces exactly this loop and looks like a frame bug.
+4. Only once every connection reaches `paired via PAKE` → `E2E encryption active`
+   and still dies or stalls with a flat frame counter do you instrument the media
+   loop (server send failure / client stream-end) — and then log the exact break
+   reason at each loop exit so every close is attributable.
+
+The handshake check is cheap and decisive; media-loop instrumentation is expensive
+and premature until the handshake is green and frames are demonstrably flowing.
+
 ## Always-on rules
 
 - **Verification-first, measured not asserted.** Report what you measured (frame
@@ -105,3 +133,9 @@ For the log-line glossary and the full verification-signal matrix, see
   it with the server frame counter climbing + an Image node in the UI hierarchy.
 - **Duplicate server instances cause silent config failures** (one holds the port,
   the new one exits on EADDRINUSE) — clean slate and confirm ONE clean bind.
+- **A rebuild/restart can silently change the effective pairing code.** The client's
+  default pairing code is not necessarily the code the running client was launched
+  with — read the client's ACTUAL code from its launch args and the server's ACTUAL
+  code from its startup log and confirm they match after every rebuild/restart. A
+  server restarted with a different `--pairing-code` than the client was launched
+  with yields a permanent reconnect loop that mimics a media/frame bug.
